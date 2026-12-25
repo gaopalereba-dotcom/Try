@@ -11849,11 +11849,6 @@
       background: linear-gradient(135deg, rgba(34, 211, 238, 0.28), rgba(99, 102, 241, 0.22));
     }
 
-    .home-dir-mini-btn.is-cloud-connected {
-      border-color: rgba(52, 211, 153, 0.65);
-      background: linear-gradient(135deg, rgba(52, 211, 153, 0.24), rgba(34, 211, 238, 0.18));
-    }
-
     .home-discover-form {
       display: flex;
       flex-direction: column;
@@ -16446,7 +16441,6 @@
               </div>
               <div class="home-dir-header-actions">
                 <button type="button" class="home-dir-mini-btn is-active" id="btn-home-auto-transfer" title="Automatically scan links and transfer extracted releases straight into the catalogue">Auto: ON</button>
-                <button type="button" class="home-dir-mini-btn" id="btn-home-cloud-sync" title="Sign in with Google to publish releases for all users">Cloud</button>
                 <button type="button" class="home-dir-mini-btn" id="btn-home-import-csv-file" title="Upload CSV filelist or Audio files">Import CSV/Audio</button>
                 <button type="button" class="home-dir-mini-btn" id="btn-home-export-csv" title="Download organized catalogue as CSV">Export CSV</button>
                 <input type="file" id="home-csv-audio-input" accept=".csv,.txt,text/csv,audio/*,.mp3,.wav,.ogg,.m4a,.flac,.aac" multiple style="display:none;" />
@@ -28086,28 +28080,6 @@
           }
         }
 
-        window.restorePortalSessionFromCloud = function restorePortalSessionFromCloud(cloudUser) {
-          if (!cloudUser || (!cloudUser.displayName && !cloudUser.email)) return;
-          try {
-            if (localStorage.getItem(PORTAL_LOGGED_OUT_KEY) === "1") return;
-          } catch (_) {}
-          const existing = readPortalSession();
-          if (existing && existing.name) return;
-          const displayName = cloudUser.displayName || String(cloudUser.email || "Listener").split("@")[0];
-          const email = String(cloudUser.email || "").toLowerCase();
-          savePortalSession({
-            name: displayName,
-            email,
-            provider: "Google",
-            rememberMe: true,
-            loggedInAt: new Date().toISOString()
-          }, true);
-          saveRememberedLogin({ id: email || displayName, name: displayName, email, provider: "Google" });
-          if (loadingTimerId) { clearInterval(loadingTimerId); loadingTimerId = null; }
-          if (portalLoadingOverlay) portalLoadingOverlay.classList.remove("is-open");
-          if (portalLoginOverlay) portalLoginOverlay.classList.remove("is-open");
-        };
-
         function isAdminRole() {
           return currentUserRole === "admin";
         }
@@ -30071,23 +30043,7 @@
       }
     })();
 
-    const cloudSyncState = {
-      authReady: false,
-      signedIn: false,
-      isAdmin: false,
-      displayName: "",
-      email: "",
-      syncedCount: 0,
-      status: ""
-    };
-
     const btnHomeAutoTransfer = document.getElementById("btn-home-auto-transfer");
-    const btnHomeCloudSync = document.getElementById("btn-home-cloud-sync");
-
-    function postToCloudParent(payload) {
-      if (!window.parent || window.parent === window) return;
-      window.parent.postMessage(payload, window.location.origin);
-    }
 
     function updateAutoTransferButtonUi() {
       if (!btnHomeAutoTransfer) return;
@@ -30096,161 +30052,10 @@
       btnHomeAutoTransfer.setAttribute("aria-pressed", autoTransferEnabled ? "true" : "false");
     }
 
-    function updateCloudSyncButtonUi() {
-      if (!btnHomeCloudSync) return;
-      btnHomeCloudSync.classList.toggle("is-cloud-connected", Boolean(cloudSyncState.signedIn && cloudSyncState.isAdmin));
-      if (!cloudSyncState.signedIn) {
-        btnHomeCloudSync.textContent = cloudSyncState.syncedCount > 0
-          ? `Cloud (${cloudSyncState.syncedCount})`
-          : "Cloud Sign-In";
-        btnHomeCloudSync.title = "Sign in with admin Google account to publish releases for all users";
-      } else if (cloudSyncState.isAdmin) {
-        btnHomeCloudSync.textContent = `Cloud ✓ (${cloudSyncState.syncedCount})`;
-        btnHomeCloudSync.title = `Connected as ${cloudSyncState.email || "Admin"} — releases auto-publish to all users`;
-      } else {
-        btnHomeCloudSync.textContent = "Cloud (Read-Only)";
-        btnHomeCloudSync.title = `Signed in as ${cloudSyncState.email || "Listener"} (read-only shared catalogue)`;
-      }
-    }
-
-    function trackToCloudPayload(trackObj) {
-      const audioUrl = (trackObj && trackObj.url && /^https?:\/\//i.test(trackObj.url)) ? trackObj.url.trim() : "";
-      const linkUrl = (trackObj && trackObj.externalUrl && /^https?:\/\//i.test(trackObj.externalUrl))
-        ? trackObj.externalUrl.trim()
-        : (audioUrl || "");
-      if (!audioUrl && !linkUrl) return null;
-      return {
-        title: String(trackObj.title || "").trim().slice(0, 140),
-        artist: String(trackObj.artist || "Unknown Artist").trim().slice(0, 90),
-        genre: String(trackObj.genre || "General").trim().slice(0, 60),
-        releaseYear: String(trackObj.releaseYear || "").trim().slice(0, 4),
-        album: String(trackObj.album || "").trim().slice(0, 90),
-        format: String(trackObj.format || (audioUrl ? "AUDIO" : "RELEASE")).toUpperCase().slice(0, 24),
-        audioUrl,
-        linkUrl,
-        source: String(trackObj.source || "Google Search").trim().slice(0, 120),
-        albumArtUrl: (trackObj.albumArtUrl && /^https?:\/\//i.test(trackObj.albumArtUrl)) ? trackObj.albumArtUrl.trim() : "",
-        duration: String(trackObj.duration || (audioUrl ? "Stream" : "Link")).trim().slice(0, 32),
-        playable: Boolean(audioUrl && trackObj.hasAudio !== false),
-        origin: trackObj.origin === "csv" ? "csv" : "admin_extracted"
-      };
-    }
-
-    function publishTrackObjectsToCloud(trackObjs, sourceLabel = "auto") {
-      if (!cloudSyncState.isAdmin || !Array.isArray(trackObjs) || !trackObjs.length) return 0;
-      const payloads = trackObjs.map(trackToCloudPayload).filter(Boolean);
-      if (!payloads.length) return 0;
-      postToCloudParent({
-        type: "HNH_CLOUD_PUBLISH_TRACKS",
-        source: sourceLabel,
-        tracks: payloads
-      });
-      return payloads.length;
-    }
-
-    function mergeCloudCatalogueTracks(cloudTracks) {
-      if (!Array.isArray(cloudTracks)) return 0;
-      let changed = 0;
-      const addedForDocker = [];
-      cloudTracks.forEach((ct) => {
-        if (!ct || !ct.title) return;
-        const audioUrl = (ct.audioUrl && /^https?:\/\//i.test(ct.audioUrl)) ? ct.audioUrl.trim() : "";
-        const linkUrl = (ct.linkUrl && /^https?:\/\//i.test(ct.linkUrl)) ? ct.linkUrl.trim() : "";
-        if (!audioUrl && !linkUrl) return;
-
-        const normTitle = String(ct.title).trim().toLowerCase();
-        const lowerAudio = audioUrl.toLowerCase();
-        const lowerLink = linkUrl.toLowerCase();
-        const existing = playlist.find((t) => {
-          if (ct.id && t.cloudId === ct.id) return true;
-          const tu = String(t.url || "").trim().toLowerCase();
-          const te = String(t.externalUrl || "").trim().toLowerCase();
-          const tt = String(t.title || "").trim().toLowerCase();
-          if (lowerAudio && tu === lowerAudio) return true;
-          return (te === lowerLink || tu === lowerLink) && tt === normTitle;
-        });
-
-        if (existing) {
-          existing.cloudId = ct.id;
-          existing.isCloudSynced = true;
-          if (!existing.hasAudio && audioUrl) {
-            existing.url = audioUrl;
-            existing.hasAudio = true;
-            existing.format = String(ct.format || "AUDIO").toUpperCase();
-            existing.duration = ct.duration || "Stream";
-            changed += 1;
-          }
-          if (!existing.albumArtUrl && ct.albumArtUrl && /^https?:\/\//i.test(ct.albumArtUrl)) {
-            existing.albumArtUrl = ct.albumArtUrl;
-            changed += 1;
-          }
-          return;
-        }
-
-        const hasAudio = Boolean(audioUrl && ct.playable !== false);
-        const safeExternalUrl = linkUrl && linkUrl !== audioUrl ? linkUrl : (!hasAudio ? linkUrl : "");
-        const trackObj = {
-          dbId: null,
-          cloudId: ct.id,
-          isCloudSynced: true,
-          title: String(ct.title).trim().slice(0, 140),
-          artist: String(ct.artist || ct.source || "Artist").trim().slice(0, 90),
-          genre: String(ct.genre || inferTrackGenre(`${ct.title} ${ct.artist || ""}`)).trim(),
-          releaseYear: inferTrackReleaseYear(ct.releaseYear || ct.title || ct.album || ""),
-          album: String(ct.album || "").trim().slice(0, 90),
-          format: String(ct.format || (hasAudio ? "AUDIO" : "RELEASE")).toUpperCase(),
-          url: hasAudio ? audioUrl : "",
-          externalUrl: safeExternalUrl,
-          hasAudio,
-          source: String(ct.source || "Google Search").trim(),
-          albumArtUrl: (ct.albumArtUrl && /^https?:\/\//i.test(ct.albumArtUrl)) ? ct.albumArtUrl : null,
-          byteSize: 0,
-          duration: ct.duration || (hasAudio ? "Stream" : "Link"),
-          knownDuration: 0,
-          addedAt: ct.addedAt || new Date().toISOString(),
-          isRemote: true,
-          isBuiltIn: false,
-          origin: "admin_extracted"
-        };
-        playlist.unshift(trackObj);
-        addedForDocker.push(trackObj);
-        changed += 1;
-      });
-
-      if (addedForDocker.length) {
-        const list = loadUserImportedTracksStore();
-        addedForDocker.forEach((trackObj) => {
-          const compact = toSerializableUserTrack(trackObj, "admin_extracted");
-          if (!compact) return;
-          const idx = list.findIndex((ut) => {
-            if (compact.url && ut.url && ut.url.toLowerCase() === compact.url.toLowerCase()) return true;
-            return (ut.title || "").toLowerCase() === compact.title.toLowerCase() &&
-                   (ut.artist || "").toLowerCase() === compact.artist.toLowerCase();
-          });
-          if (idx >= 0) {
-            list[idx] = { ...list[idx], ...compact };
-          } else {
-            list.unshift(compact);
-          }
-        });
-        saveUserImportedTracksStore(list);
-      }
-
-      if (changed > 0) {
-        autoArrangeCatalogue({ sortMode: activeDirectorySort, notify: false });
-        if (typeof renderUserVerticalDocker === "function") {
-          renderUserVerticalDocker();
-        }
-      }
-      return changed;
-    }
-
     function addExtractedItemsToCatalogue(items, autoPlayFirst = false, opts = {}) {
       if (!Array.isArray(items) || !items.length) return 0;
       let addedCount = 0;
       let firstPlayableTrack = null;
-      const addedTracks = [];
-
       items.forEach((item) => {
         if (!item || !item.title) return;
         const audioUrl = (item.audioUrl && /^https?:\/\//i.test(item.audioUrl)) ? item.audioUrl.trim() : "";
@@ -30278,7 +30083,6 @@
             if (!existingTrack.albumArtUrl && item.albumArtUrl && /^https?:\/\//i.test(item.albumArtUrl)) {
               existingTrack.albumArtUrl = item.albumArtUrl;
             }
-            addedTracks.push(existingTrack);
             addedCount += 1;
           }
           return;
@@ -30329,7 +30133,6 @@
         };
         trackObj.origin = opts.origin === "csv" ? "csv" : "admin_extracted";
         playlist.unshift(trackObj);
-        addedTracks.push(trackObj);
         recordUserImportedTrack(trackObj, trackObj.origin);
         if (!firstPlayableTrack && hasAudio) {
           firstPlayableTrack = trackObj;
@@ -30353,9 +30156,6 @@
         if (autoPlayFirst && firstPlayableTrack) {
           const playIdx = playlist.indexOf(firstPlayableTrack);
           if (playIdx >= 0) loadTrack(playIdx, true);
-        }
-        if (!opts.skipCloudPublish && cloudSyncState.isAdmin && addedTracks.length) {
-          publishTrackObjectsToCloud(addedTracks, opts.sourceLabel || "auto");
         }
       }
       return addedCount;
@@ -30639,13 +30439,10 @@
           const scanned = await scanItemsForPlayableAudio(items, { maxScan: 4 });
           items = scanned.expanded;
           renderDiscoverTray(items, citations, "Google Search (Auto-Added)");
-          const addedCount = addExtractedItemsToCatalogue(items, false, { sourceLabel: "auto_google" });
+          const addedCount = addExtractedItemsToCatalogue(items);
           const playableCount = items.filter((it) => it.playable && it.audioUrl).length;
-          const cloudNote = cloudSyncState.isAdmin
-            ? " • Publishing to shared cloud"
-            : " • Saved locally (click Cloud to publish for all users)";
           setHomeDiscoverStatus(
-            `Auto-added ${addedCount} release${addedCount === 1 ? "" : "s"} (${playableCount} streamable${scanned.foundAudio ? `, +${scanned.foundAudio} uncovered` : ""})${cloudNote}`,
+            `Auto-added ${addedCount} release${addedCount === 1 ? "" : "s"} (${playableCount} streamable${scanned.foundAudio ? `, +${scanned.foundAudio} uncovered` : ""}) locally`,
             "info"
           );
           if (addedCount > 0) showToast(`Auto-added ${addedCount} releases`, 2200);
@@ -31074,10 +30871,7 @@
             }).catch(() => {});
           }
           if (playableItems.length > 1) {
-            addExtractedItemsToCatalogue(playableItems.slice(1), false, { sourceLabel: "auto_expand" });
-          }
-          if (cloudSyncState.isAdmin) {
-            publishTrackObjectsToCloud([track], "upgrade");
+            addExtractedItemsToCatalogue(playableItems.slice(1));
           }
           setHomeDiscoverStatus(`Extracted playable ${track.format} audio for "${track.title}".`, "info");
           loadTrack(playlist.indexOf(track), true);
@@ -31134,11 +30928,8 @@
             const playableCount = data.items.filter((it) => it.playable && it.audioUrl).length;
             if (autoTransferEnabled) {
               renderDiscoverTray(data.items, [{ url: normalizedVal, title: data.pageTitle || normalizedVal }], `Extracted & Auto-Added (${String(data.kind || "URL").toUpperCase()})`);
-              const addedCount = addExtractedItemsToCatalogue(data.items, false, { sourceLabel: "auto_url" });
-              const cloudNote = cloudSyncState.isAdmin
-                ? " • Publishing to shared cloud"
-                : " • Saved locally (click Cloud to publish)";
-              setHomeDiscoverStatus(`Auto-added ${addedCount} item(s) (${playableCount} streamable) from ${data.pageTitle || "URL"}${cloudNote}`, "info");
+              const addedCount = addExtractedItemsToCatalogue(data.items);
+              setHomeDiscoverStatus(`Auto-added ${addedCount} item(s) (${playableCount} streamable) from ${data.pageTitle || "URL"} locally`, "info");
               if (addedCount > 0) showToast(`Auto-added ${addedCount} tracks`, 2000);
             } else {
               renderDiscoverTray(data.items, [{ url: normalizedVal, title: data.pageTitle || normalizedVal }], `Extracted (${String(data.kind || "URL").toUpperCase()})`);
@@ -31163,7 +30954,7 @@
         btnHomeScanLinks.disabled = false;
         renderDiscoverTray(expanded, lastDiscoveredCitations, "Scanned Results");
         if (autoTransferEnabled && foundAudio > 0) {
-          const addedCount = addExtractedItemsToCatalogue(expanded, false, { sourceLabel: "auto_scan" });
+          const addedCount = addExtractedItemsToCatalogue(expanded);
           setHomeDiscoverStatus(`Scan complete — ${foundAudio} audio stream(s) uncovered, ${addedCount} added to catalogue.`, "info");
         } else {
           setHomeDiscoverStatus(`Scan complete — ${foundAudio} direct audio file${foundAudio === 1 ? "" : "s"} uncovered.`, "info");
@@ -31296,90 +31087,6 @@
       });
     }
 
-    if (btnHomeCloudSync) {
-      updateCloudSyncButtonUi();
-      btnHomeCloudSync.addEventListener("click", () => {
-        if (!ensureExtractorAdminMode()) return;
-        if (!cloudSyncState.signedIn) {
-          postToCloudParent({ type: "HNH_CLOUD_SIGN_IN" });
-          return;
-        }
-        if (cloudSyncState.isAdmin) {
-          const localRemoteTracks = playlist.filter((t) => t.isRemote && (t.url || t.externalUrl) && !t.isCloudSynced);
-          if (localRemoteTracks.length) {
-            setHomeDiscoverStatus(`Publishing ${localRemoteTracks.length} local release(s) to shared cloud...`, "info");
-            publishTrackObjectsToCloud(localRemoteTracks, "manual_sync");
-          } else {
-            postToCloudParent({ type: "HNH_CLOUD_SIGN_OUT" });
-          }
-          return;
-        }
-        postToCloudParent({ type: "HNH_CLOUD_SIGN_OUT" });
-      });
-    }
-
-    window.addEventListener("message", (event) => {
-      if (event.origin !== window.location.origin) return;
-      const data = event.data;
-      if (!data || typeof data !== "object" || typeof data.type !== "string") return;
-
-      if (data.type === "HNH_CLOUD_STATE") {
-        const wasAdmin = cloudSyncState.isAdmin;
-        cloudSyncState.authReady = Boolean(data.authReady);
-        cloudSyncState.signedIn = Boolean(data.signedIn);
-        cloudSyncState.isAdmin = Boolean(data.isAdmin);
-        cloudSyncState.displayName = String(data.displayName || "");
-        cloudSyncState.email = String(data.email || "");
-        cloudSyncState.syncedCount = Number(data.syncedCount || 0) || 0;
-        cloudSyncState.status = String(data.status || "");
-        if (cloudSyncState.signedIn && typeof window.restorePortalSessionFromCloud === "function") {
-          window.restorePortalSessionFromCloud({
-            displayName: cloudSyncState.displayName,
-            email: cloudSyncState.email
-          });
-        }
-        updateCloudSyncButtonUi();
-        if (!wasAdmin && cloudSyncState.isAdmin) {
-          const unsynced = playlist.filter((t) => t.isRemote && (t.url || t.externalUrl) && !t.isCloudSynced);
-          if (unsynced.length) {
-            publishTrackObjectsToCloud(unsynced, "auto_on_signin");
-            setHomeDiscoverStatus(`Cloud Admin connected — syncing ${unsynced.length} local release(s) to all users...`, "info");
-          } else if (cloudSyncState.status) {
-            setHomeDiscoverStatus(cloudSyncState.status, "info");
-          }
-        }
-        return;
-      }
-
-      if (data.type === "HNH_CLOUD_CATALOGUE") {
-        const cloudTracks = Array.isArray(data.tracks) ? data.tracks : [];
-        const added = mergeCloudCatalogueTracks(cloudTracks);
-        cloudSyncState.syncedCount = cloudTracks.length;
-        updateCloudSyncButtonUi();
-        if (added > 0 && currentUserRole !== "admin") {
-          showToast(`Synced ${added} shared release${added === 1 ? "" : "s"}`, 1800);
-        }
-        return;
-      }
-
-      if (data.type === "HNH_CLOUD_PUBLISH_RESULT") {
-        if (data.ok) {
-          const pub = Number(data.published || 0) || 0;
-          const upd = Number(data.updated || 0) || 0;
-          if (pub > 0 || upd > 0) {
-            setHomeDiscoverStatus(
-              `Published to shared cloud: ${pub} new${upd ? `, ${upd} upgraded` : ""} — live for all visitors.`,
-              "info"
-            );
-            showToast(`Published ${pub + upd} release${pub + upd === 1 ? "" : "s"} to cloud`, 2000);
-          }
-        } else if (data.error) {
-          setHomeDiscoverStatus(String(data.error), "error");
-        }
-      }
-    });
-
-    postToCloudParent({ type: "HNH_IFRAME_READY" });
     renderHomeMusicDirectory();
     renderUserVerticalDocker();
 
